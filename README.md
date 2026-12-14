@@ -1,122 +1,333 @@
-ผมจะเขียน JWT ที่เซ็นด้วย ML-DSA-65 (มาตรฐาน FIPS 204 ที่ทนต่อการโจมตีด้วยควอนตัม) ทั้ง 3 ภาษา แล้วทดสอบรันจริงให้ครับ
+# Post-Quantum JWT (ML-DSA-65)
 
-The type errors come from the tsc config, not the code. I'll check again with a proper config, then write the Rust version.
+ตัวอย่าง JWT ที่ทนต่อการโจมตีด้วยคอมพิวเตอร์ควอนตัม ใช้ลายเซ็น **ML-DSA-65** (NIST FIPS 204 ชื่อเดิม CRYSTALS-Dilithium) มี 5 เวอร์ชัน คือ TypeScript, Python, Rust, C# .NET Framework 4.8 และ C# .NET 10 ทุกเวอร์ชันทำงานเหมือนกันทุกขั้นตอน
 
-All three versions work. Next I'll check that a token from one language verifies in another (TS signs, Python verifies).
+---
 
-ผมเขียน JWT แบบทนต่อควอนตัมครบ 3 ภาษาแล้ว และรันทดสอบผ่านทั้งหมด โดยใช้ลายเซ็น **ML-DSA-65** ซึ่งเป็นมาตรฐาน NIST FIPS 204 (ชื่อเดิมคือ Dilithium) มาแทน RS256 หรือ ES256 ที่อัลกอริทึมของ Shor บนคอมพิวเตอร์ควอนตัมเจาะได้
+## สารบัญ
 
-| ภาษา | ไฟล์ | ไลบรารี |
+1. [ทำไมต้องเปลี่ยนอัลกอริทึม](#1-ทำไมต้องเปลี่ยนอัลกอริทึม)
+2. [โครงสร้างโปรเจกต์](#2-โครงสร้างโปรเจกต์)
+3. [การทำงานของโค้ด](#3-การทำงานของโค้ด)
+4. [วิธีติดตั้งและรัน](#4-วิธีติดตั้งและรัน)
+5. [ตัวอย่างการใช้งาน](#5-ตัวอย่างการใช้งาน)
+6. [ผลการทดสอบ](#6-ผลการทดสอบ)
+7. [ข้อควรรู้ก่อนใช้งานจริง](#7-ข้อควรรู้ก่อนใช้งานจริง)
+8. [ขั้นต่อไป](#8-ขั้นต่อไป)
+
+---
+
+## 1. ทำไมต้องเปลี่ยนอัลกอริทึม
+
+| | JWT ทั่วไป (RS256 / ES256) | JWT ในโปรเจกต์นี้ (ML-DSA-65) |
 |---|---|---|
-| TypeScript | `pq-jwt.ts` | `@noble/post-quantum` |
-| Python | `pq_jwt.py` | `dilithium-py` |
-| Rust | `main.rs` | `ml-dsa` (RustCrypto) |
+| ความปลอดภัยอาศัย | การแยกตัวประกอบ และ discrete log | โจทย์ lattice (Module-LWE) |
+| คอมพิวเตอร์ควอนตัม | แก้ได้ด้วยอัลกอริทึมของ Shor ทำให้ปลอม token ได้ | ยังไม่มีวิธีใช้ควอนตัมแก้ได้เร็ว |
+| สถานะมาตรฐาน | มาตรฐานเดิม | NIST FIPS 204 |
 
-**ผลการทดสอบ**
-- ทั้ง 3 ภาษาเซ็นและตรวจ token ผ่าน และถ้าแก้ payload ปลอมเป็น `role: superadmin` ทุกตัวจะปฏิเสธ token นั้น
-- token ที่เซ็นด้วย TypeScript ตรวจผ่านใน Python ได้ จึงใช้ข้ามภาษากันได้
-- ฝั่ง TypeScript ผ่าน `tsc --strict` แล้ว
+ส่วนที่เปลี่ยนจาก JWT ปกติมี **เฉพาะขั้นเซ็นและขั้นตรวจลายเซ็น** รูปแบบ token และการเช็ก claims เหมือนเดิมทุกอย่าง
 
-**ทุกเวอร์ชันมีความปลอดภัยเหมือนกัน**
-- ฝั่งตรวจรับเฉพาะ `alg = "ML-DSA-65"` เท่านั้น เพื่อกันการโจมตีด้วย `alg: none` หรือการสลับอัลกอริทึม
-- ตรวจ `exp`, `nbf`, `iss` และ `aud` โดยเผื่อเวลาคลาดเคลื่อนได้ 30 วินาที
-- ใส่ `iat` และ `jti` (สุ่มจาก CSPRNG) ให้อัตโนมัติ
+---
 
-**สิ่งที่ควรรู้ก่อนใช้จริง**
-- **token ใหญ่ขึ้นมาก** ยาวประมาณ 4.6 KB เพราะลายเซ็นมีขนาด 3,309 ไบต์ ส่วน ES256 มีแค่ประมาณ 64 ไบต์ ถ้าส่ง token ทาง cookie จะชนเพดาน 4 KB ควรส่งทาง header `Authorization` แทน
-- **Python:** `dilithium-py` เขียนด้วย Python ล้วน จึงช้าและไม่เป็น constant-time ถ้าจะขึ้น production ให้เปลี่ยนไปใช้ `liboqs-python` ซึ่ง API แทนกันได้ตรง ๆ (ผมเขียนหมายเหตุไว้ในไฟล์แล้ว)
-- **Rust:** ไลบรารี `ml-dsa` ยังไม่เคยผ่านการ audit อิสระ ตามที่ README ของไลบรารีเองเตือนไว้
-- **ชื่อ `alg`:** ค่า `"ML-DSA-65"` มาจาก IETF draft (draft-ietf-cose-dilithium) ซึ่งยังเปลี่ยนได้ ไลบรารี JWT ทั่วไปเลยยังไม่รองรับ ถ้าระบบต้องเชื่อมกับคนอื่นต้องตกลงชื่อนี้ร่วมกันก่อน
+## 2. โครงสร้างโปรเจกต์
 
-ไฟล์ zip มี `package.json` กับ `Cargo.toml` ครบ วิธีรัน: TypeScript ใช้ `npm i && npx tsx pq-jwt.ts`, Python ใช้ `pip install dilithium-py && python pq_jwt.py`, Rust ใช้ `cargo run --release`
-
-ถ้าต้องการ ผมทำต่อเป็นแบบ hybrid ได้ คือเซ็นทั้ง Ed25519 และ ML-DSA ในโทเค็นเดียวกัน ซึ่งเป็นแนวทางที่นิยมใช้ช่วงเปลี่ยนผ่าน เพราะยังปลอดภัยแม้วันหนึ่งจะพบช่องโหว่ในอัลกอริทึมใดอัลกอริทึมหนึ่ง
-
-
-## 1. ทำไมถึงทนต่อควอนตัม
-
-JWT ทั่วไปเซ็นด้วย RSA (RS256) หรือ ECDSA (ES256) ความปลอดภัยของสองอย่างนี้อาศัยโจทย์แยกตัวประกอบและ discrete log ซึ่งคอมพิวเตอร์ควอนตัมที่ใหญ่พอจะแก้ได้ด้วยอัลกอริทึมของ Shor คือปลอม token ได้
-
-โค้ดนี้เปลี่ยนไปใช้ **ML-DSA** ที่อาศัยโจทย์ lattice (Module-LWE) ปัจจุบันยังไม่มีใครรู้วิธีใช้ควอนตัมแก้โจทย์นี้ได้เร็ว และ NIST รับรองเป็นมาตรฐาน FIPS 204 แล้ว **ส่วนที่เปลี่ยนจาก JWT ปกติมีแค่ขั้นเซ็นกับขั้นตรวจลายเซ็นเท่านั้น** รูปแบบ token และการเช็ก claims เหมือนเดิมทุกอย่าง
-
-## 2. base64url
-
-```ts
-const b64u = (b) => Buffer.from(b).toString('base64url');
+```
+pq-jwt/
+├── README.md
+├── ts/
+│   ├── pq-jwt.ts                  # TypeScript (@noble/post-quantum)
+│   └── package.json
+├── python/
+│   └── pq_jwt.py                  # Python (dilithium-py)
+├── rust/
+│   ├── Cargo.toml
+│   └── src/main.rs                # Rust (ml-dsa จาก RustCrypto)
+└── csharp/
+    ├── NetFramework48/
+    │   ├── PqJwt.csproj
+    │   └── PqJwt.cs               # .NET Framework 4.8 (BouncyCastle + Newtonsoft.Json)
+    └── NetCore/
+        ├── PqJwt.csproj
+        └── PqJwt.cs               # .NET 10 (System.Security.Cryptography.MLDsa)
 ```
 
-JWT ใช้ base64 แบบปลอดภัยสำหรับ URL คือใช้ `-` กับ `_` แทน `+` กับ `/` และตัด `=` ท้ายออก ทำให้ส่ง token ผ่าน URL หรือ header ได้โดยไม่ต้อง escape ฝั่ง Python ต้องเติม `=` กลับเองตอน decode (`"=" * (-len(s) % 4)`) ส่วน Rust ใช้ `URL_SAFE_NO_PAD` ซึ่งจัดการให้แล้ว
+ไฟล์อื่นที่ทำไว้ด้วยกัน: `PQ-JWT-ML-DSA.pptx` สไลด์ 11 หน้าภาษาไทย อธิบายเนื้อหาเดียวกันนี้ พร้อมโน้ตผู้บรรยาย
 
-## 3. `generateKeyPair()` สร้างกุญแจ
+---
 
-```ts
-ml_dsa65.keygen(randomBytes(32))
+## 3. การทำงานของโค้ด
+
+### 3.1 โครงสร้าง token
+
+```
+base64url(header) . base64url(payload) . base64url(signature)
 ```
 
-- สุ่ม **seed 32 ไบต์** จาก CSPRNG ของระบบปฏิบัติการ แล้วขยายออกเป็นกุญแจคู่
-- **Public key ขนาด 1,952 ไบต์** แจกให้ทุก service ที่ต้องตรวจ token
-- **Secret key** ใน TS และ Python มีขนาด 4,032 ไบต์ ใช้เฉพาะเซิร์ฟเวอร์ที่ออก token (auth server)
-- ฝั่ง Rust เก็บแค่ seed 32 ไบต์ (`sk.to_bytes()`) แล้วค่อยขยายเป็นกุญแจเต็มตอนโหลด วิธีนี้เก็บใน vault หรือ KMS ได้สะดวกกว่า
-
-นี่คือโมเดลกุญแจแบบอสมมาตร service ปลายทางตรวจ token ได้แต่ปลอมขึ้นมาเองไม่ได้ ต่างจาก HS256 ที่ทุกฝ่ายถือความลับตัวเดียวกัน
-
-## 4. `sign()` ออก token
-
-```ts
-const payload = { iat: now, jti: random, ...claims };   // ① เติม claims มาตรฐาน
-if (expiresInSec) payload.exp = now + expiresInSec;     // ② กำหนดวันหมดอายุ
-
-const header = { alg: 'ML-DSA-65', typ: 'JWT', kid };   // ③ header
-const signingInput = b64u(header) + '.' + b64u(payload); // ④ ข้อความที่จะเซ็น
-const sig = ml_dsa65.sign(signingInput, secretKey);      // ⑤ เซ็น
-return signingInput + '.' + b64u(sig);                   // ⑥ ต่อเป็น token
-```
-
-- **① `iat` และ `jti`:** `iat` คือเวลาที่ออก token ส่วน `jti` คือ ID สุ่ม 16 ไบต์ที่ไม่ซ้ำกัน ใช้ทำ blacklist หรือกัน replay ได้ ทั้งสองตัวถูกวางไว้ก่อน `...claims` จึงถ้าผู้เรียกส่งค่าของตัวเองมา ค่านั้นจะทับค่าที่สร้างให้
-- **③ `kid`:** บอกว่า token นี้เซ็นด้วยกุญแจดอกไหน ใช้ตอนหมุนเวียนกุญแจ (key rotation) ฝั่งตรวจจะเลือก public key ตาม `kid` ได้
-- **④ สิ่งที่ถูกเซ็น:** คือข้อความ `header.payload` ที่ encode แล้ว ไม่ใช่ JSON ดิบ เพราะ JSON ตัวเดียวกันเขียนได้หลายแบบ (ลำดับ key หรือช่องว่างต่างกัน) ถ้าเซ็นตัว JSON ดิบ ฝั่งตรวจอาจได้ bytes ไม่ตรงกับตอนเซ็น
-- **⑤ ML-DSA ทำงานอย่างไร (แบบย่อ):** อัลกอริทึมนำข้อความไปผ่าน SHAKE256 แล้วใช้ secret key ซึ่งเป็นเวกเตอร์พหุนามค่าเล็ก ๆ สร้างลายเซ็น ถ้าลายเซ็นที่ได้จะเผยข้อมูลของ secret key ออกมา อัลกอริทึมจะทิ้งแล้วสุ่มใหม่ (rejection sampling) จนได้ตัวที่ปลอดภัย กลไกนี้ซ่อนอยู่ในไลบรารีทั้งหมด
-
-## 5. `verify()` ตรวจ token
-
-ลำดับการตรวจถูกจัดไว้อย่างตั้งใจ ดังนี้
-
-**ขั้น 1: เช็กว่ามี 3 ส่วนพอดี** ถ้าไม่ใช่ถือว่า token ผิดรูปแบบ
-
-**ขั้น 2: ล็อก `alg` ไว้ตายตัว** ขั้นนี้สำคัญที่สุดด้านความปลอดภัย
-```ts
-if (header.alg !== 'ML-DSA-65') throw ...
-```
-ไลบรารี JWT รุ่นเก่าหลายตัวเคยมีช่องโหว่เพราะเชื่อค่า `alg` ที่มากับ token ผู้โจมตีจึงส่ง `alg: "none"` มาเพื่อข้ามการตรวจลายเซ็นได้ หรือเปลี่ยนเป็น `HS256` แล้วเอา public key มาใช้เป็นรหัสลับ HMAC โค้ดนี้ไม่ฟังค่าจาก token เลย และรับได้แค่อัลกอริทึมเดียว
-
-**ขั้น 3: ตรวจลายเซ็นก่อน แล้วค่อยเชื่อ payload**
-```ts
-ml_dsa65.verify(sig, `${h}.${p}`, publicKey)
-```
-ฝั่งตรวจนำ `h.p` ชุดเดิมจาก token มาตรวจกับลายเซ็น ถ้าข้อมูลถูกแก้แม้แต่ไบต์เดียว เช่นในเดโมที่เปลี่ยน `admin` เป็น `superadmin` ผลจะเป็น false ทันที เพราะผู้โจมตีไม่มี secret key จึงสร้างลายเซ็นใหม่ไม่ได้ โค้ดจะ parse payload **หลัง** ลายเซ็นผ่านแล้วเท่านั้น เพื่อไม่ให้ข้อมูลที่ยังไม่ผ่านการตรวจถูกนำไปใช้
-
-**ขั้น 4: เช็ก claims**
-
-| Claim | เงื่อนไขที่ทำให้ไม่ผ่าน |
+| ส่วน | เนื้อหา |
 |---|---|
-| `exp` | เวลาปัจจุบันเลย `exp + leeway` ไปแล้ว (token หมดอายุ) |
+| Header | `{"alg":"ML-DSA-65","typ":"JWT","kid":"..."}` |
+| Payload | `sub`, `iss`, `aud`, `exp`, `iat`, `jti` และ claims อื่น ๆ |
+| Signature | ลายเซ็น ML-DSA-65 ขนาด 3,309 ไบต์ |
+
+ชื่อ `alg` ว่า `"ML-DSA-65"` มาจาก IETF draft `draft-ietf-cose-dilithium`
+
+**base64url** ใช้ `-` กับ `_` แทน `+` กับ `/` และตัด `=` ท้ายออก จึงส่งผ่าน URL หรือ header ได้โดยไม่ต้อง escape
+
+### 3.2 กุญแจ: `generateKeyPair()`
+
+| กุญแจ | ขนาด | ใช้ที่ไหน |
+|---|---|---|
+| Public key | 1,952 ไบต์ | แจกให้ทุก service ที่ต้องตรวจ token |
+| Secret key | 4,032 ไบต์ | เก็บไว้ที่ auth server เท่านั้น |
+| Seed | 32 ไบต์ | ใช้สร้าง secret key กลับมาได้ (Rust และ .NET 10 เก็บแค่ seed) |
+
+- seed สุ่มจาก CSPRNG ของระบบปฏิบัติการ
+- เป็นกุญแจแบบอสมมาตร service ปลายทางตรวจ token ได้แต่ปลอมไม่ได้ ต่างจาก HS256 ที่ทุกฝ่ายถือความลับตัวเดียวกัน
+
+### 3.3 ออก token: `sign()`
+
+1. **เติม claims มาตรฐาน:** `iat` (เวลาที่ออก) และ `jti` (ID สุ่ม 16 ไบต์ ใช้ทำ blacklist หรือกัน replay) ถ้ากำหนดอายุ จะเติม `exp = iat + อายุ` ด้วย
+2. **สร้าง header:** `alg`, `typ` และ `kid` (บอกว่าเซ็นด้วยกุญแจดอกไหน ใช้ตอนหมุนเวียนกุญแจ)
+3. **ต่อ signing input:** `b64url(header) + "." + b64url(payload)`
+4. **เซ็นด้วย secret key** แล้วต่อท้ายด้วย `"." + b64url(signature)`
+
+ลายเซ็นครอบข้อความที่ encode แล้ว ไม่ใช่ JSON ดิบ เพราะ JSON ตัวเดียวกันเขียนได้หลายแบบ (ลำดับ key หรือช่องว่างต่างกัน) ถ้าเซ็นตัว JSON ดิบ ฝั่งตรวจอาจได้ bytes ไม่ตรงกับตอนเซ็น
+
+```ts
+const payload = { iat: now, jti: random, ...claims };
+const header  = { alg: 'ML-DSA-65', typ: 'JWT', kid };
+const input   = b64u(header) + '.' + b64u(payload);
+const sig     = ml_dsa65.sign(input, secretKey);
+return input + '.' + b64u(sig);
+```
+
+### 3.4 ตรวจ token: `verify()`
+
+ตรวจตามลำดับ ถ้าขั้นใดไม่ผ่านจะ throw `JwtError` (ใน Rust คืนค่า `Err`) ทันที
+
+| ขั้น | ตรวจอะไร | ข้อความ error |
+|---|---|---|
+| 1 | ต้องมี 3 ส่วนพอดี | `malformed token` |
+| 2 | `alg` ต้องเป็น `ML-DSA-65` เท่านั้น | `unexpected alg` |
+| 3 | ลายเซ็นตรงกับ public key | `invalid signature` |
+| 4 | parse payload หลังลายเซ็นผ่านแล้วเท่านั้น | `bad payload` |
+| 5 | เช็ก claims (ตารางถัดไป) | `token expired` ฯลฯ |
+
+**ขั้น 2 สำคัญที่สุดด้านความปลอดภัย** ไลบรารี JWT รุ่นเก่าหลายตัวเคยมีช่องโหว่เพราะเชื่อค่า `alg` ที่มากับ token
+
+- `alg: "none"` ใช้ข้ามการตรวจลายเซ็น
+- `alg: "HS256"` เอา public key ที่เปิดเผยอยู่มาใช้เป็นรหัสลับ HMAC แล้วเซ็น token ปลอมเอง
+
+โค้ดนี้ไม่ฟังค่า `alg` จาก token และรับได้แค่อัลกอริทึมเดียว
+
+**การเช็ก claims**
+
+| Claim | token ไม่ผ่านเมื่อ |
+|---|---|
+| `exp` | เวลาปัจจุบันเลย `exp + leeway` ไปแล้ว |
 | `nbf` | ยังไม่ถึงเวลาที่ token เริ่มใช้ได้ |
-| `iss` | ผู้ออก token ไม่ตรงกับที่ระบุไว้ |
-| `aud` | token ไม่ได้ออกให้ service นี้ (`aud` เป็นได้ทั้ง string และ array) |
+| `iss` | ผู้ออก token ไม่ตรงกับที่ระบุไว้ (ตรวจเมื่อส่งค่า `issuer` มา) |
+| `aud` | token ไม่ได้ออกให้ service นี้ รับได้ทั้ง string และ array (ตรวจเมื่อส่งค่า `audience` มา) |
 
-`leeway` 30 วินาทีมีไว้เผื่อนาฬิกาของแต่ละเซิร์ฟเวอร์เดินไม่ตรงกัน
+`leeway` มีค่าเริ่มต้น 30 วินาที เผื่อนาฬิกาของแต่ละเซิร์ฟเวอร์เดินไม่ตรงกัน
 
-## 6. ความต่างของแต่ละภาษา
+---
 
-- **TypeScript:** `@noble/post-quantum` เขียนด้วย TS ล้วน ไม่มี dependency อื่น และผ่านการ audit แล้ว
-- **Python:** `ML_DSA_65.sign(sk, msg)` เรียงพารามิเตอร์ต่างจาก TS ซึ่งเป็น `sign(msg, sk)` ระวังสลับกัน ไลบรารีนี้เหมาะกับการศึกษามากกว่า ถ้าจะใช้ production ให้เปลี่ยนเป็น `liboqs-python`
-- **Rust:** ใช้ `Result<_, JwtError>` แทน exception ระบบ type ช่วยป้องกันการส่งกุญแจผิดชนิด (`SigningKey<MlDsa65>` กับ `VerifyingKey<MlDsa65>` เป็นคนละ type) ส่วน `Signer` ของ crate นี้เซ็นแบบ deterministic คือข้อความเดิมจะได้ลายเซ็นเดิมทุกครั้ง ซึ่งเป็นโหมดที่ FIPS 204 อนุญาต
+## 4. วิธีติดตั้งและรัน
 
-## 7. ส่วนเดโมท้ายไฟล์
+### TypeScript (Node.js 18+)
 
-เดโมจำลองการใช้งานจริง 3 ขั้น:
-1. สร้างกุญแจแล้วออก token ที่มีอายุ 1 ชั่วโมง
-2. ตรวจ token โดยระบุ `iss` และ `aud` ซึ่งต้องผ่าน
-3. ปลอม payload แต่ใช้ลายเซ็นเดิม ซึ่งต้องถูกปฏิเสธ
+```bash
+cd ts
+npm i @noble/post-quantum
+npx tsx pq-jwt.ts
+```
 
-ถ้าจะนำไปใช้กับ Express, FastAPI หรือ Axum ให้เรียก `verify()` ใน middleware กับค่าจาก header `Authorization: Bearer <token>` ได้เลย
+### Python (3.9+)
+
+```bash
+cd python
+pip install dilithium-py
+python pq_jwt.py
+```
+
+### Rust (1.87+)
+
+```bash
+cd rust
+cargo run --release
+```
+
+Dependencies: `ml-dsa`, `base64`, `getrandom`, `serde`, `serde_json` (อยู่ใน `Cargo.toml` แล้ว)
+
+### C# .NET Framework 4.8
+
+เปิด `csharp/NetFramework48/PqJwt.csproj` ใน Visual Studio 2019/2022 แล้ว build หรือใช้คำสั่ง:
+
+```bash
+cd csharp/NetFramework48
+dotnet run
+```
+
+NuGet: `BouncyCastle.Cryptography` (2.5.0 ขึ้นไป) และ `Newtonsoft.Json`
+
+ไฟล์นี้ใช้กับ .NET Core 3.1 / .NET 6 / .NET 8 ได้ด้วย เพราะ BouncyCastle รองรับ netstandard2.0
+
+### C# .NET 10
+
+```bash
+cd csharp/NetCore
+dotnet run
+```
+
+ไม่ต้องลง NuGet เพิ่ม แต่ระบบปฏิบัติการต้องรองรับ ML-DSA (เช็กด้วย `MLDsa.IsSupported`)
+
+- **Windows:** รุ่นที่มี ML-DSA ใน CNG (Windows 11 / Server 2025 ที่อัปเดตล่าสุด)
+- **Linux:** OpenSSL 3.5 ขึ้นไป
+- **macOS:** ยังไม่รองรับในตัว ให้ใช้เวอร์ชัน BouncyCastle แทน
+
+---
+
+## 5. ตัวอย่างการใช้งาน
+
+### TypeScript
+
+```ts
+import { generateKeyPair, sign, verify } from './pq-jwt.ts';
+
+const { publicKey, secretKey } = generateKeyPair();
+const token = sign({ sub: 'user-123', iss: 'auth.example.com', aud: 'api' },
+                   secretKey, { expiresInSec: 3600, kid: 'pq-key-1' });
+const claims = verify(token, publicKey, { issuer: 'auth.example.com', audience: 'api' });
+```
+
+### Python
+
+```python
+from pq_jwt import generate_keypair, sign, verify
+
+pk, sk = generate_keypair()
+token = sign({"sub": "user-123", "iss": "auth.example.com", "aud": "api"},
+             sk, expires_in=3600, kid="pq-key-1")
+claims = verify(token, pk, issuer="auth.example.com", audience="api")
+```
+
+### Rust
+
+```rust
+let (sk, vk) = generate_keypair();
+let token = sign(claims, &sk, Some(3600), Some("pq-key-1"));
+let opts = VerifyOptions { issuer: Some("auth.example.com"), audience: Some("api"), leeway_sec: 30 };
+let claims = verify(&token, &vk, &opts)?;
+```
+
+### C# .NET Framework 4.8
+
+```csharp
+byte[] pub, priv;
+PqJwt.GenerateKeyPair(out pub, out priv);   // SPKI / PKCS#8
+
+string token = PqJwt.Sign(new Dictionary<string, object> { { "sub", "user-123" } },
+                          priv, 3600, "pq-key-1");
+JObject claims = PqJwt.Verify(token, pub,
+    new VerifyOptions { Issuer = "auth.example.com", Audience = "api" });
+```
+
+### C# .NET 10
+
+```csharp
+using MLDsa key = PqJwt.GenerateKey();
+string token = PqJwt.Sign(new Dictionary<string, object?> { ["sub"] = "user-123" },
+                          key, expiresInSeconds: 3600, kid: "pq-key-1");
+
+using MLDsa verifier = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa65, key.ExportMLDsaPublicKey());
+JsonObject claims = PqJwt.Verify(token, verifier, new VerifyOptions("auth.example.com", "api"));
+```
+
+### ใช้ใน web framework
+
+เรียก `verify()` ใน middleware กับค่าจาก header `Authorization: Bearer <token>` เช่น Express, FastAPI, Axum หรือ ASP.NET
+
+---
+
+## 6. ผลการทดสอบ
+
+| เวอร์ชัน | สถานะ | รายละเอียด |
+|---|---|---|
+| TypeScript | ✅ รันจริงผ่าน | เซ็นและตรวจผ่าน, token ปลอมถูกปฏิเสธ, `tsc --strict` ผ่าน |
+| Python | ✅ รันจริงผ่าน | เซ็นและตรวจผ่าน, token ปลอมถูกปฏิเสธ |
+| Rust | ✅ รันจริงผ่าน | เซ็นและตรวจผ่าน, token ปลอมถูกปฏิเสธ |
+| ข้ามภาษา | ✅ ผ่าน | token ที่เซ็นด้วย TypeScript ตรวจผ่านใน Python |
+| C# .NET 10 | ⚠️ ทดสอบบางส่วน | compile ผ่านโดยไม่มี warning ส่วน logic ผ่านครบ 14 กรณีด้วยตัวเซ็นจำลอง แต่ยังไม่ได้เซ็นด้วย ML-DSA จริง เพราะเครื่องทดสอบมี OpenSSL 3.0 |
+| C# .NET Framework 4.8 | ⚠️ ยังไม่ได้ compile | เขียนตาม API ของ BouncyCastle 2.5+ แต่เครื่องทดสอบดาวน์โหลดแพ็กเกจจาก NuGet ไม่ได้ |
+
+**ผลรันเดโม (TypeScript / Python / Rust)**
+
+```
+public key: 1952 B, secret key: 4032 B
+token length: 4658 chars
+verified: { sub: 'user-123', iss: 'auth.example.com', aud: 'api', role: 'admin', ... }
+✅ forged rejected: invalid signature
+```
+
+กรณีทดสอบ 14 ข้อของ .NET 10: token ถูกต้องพร้อม `iss` และ `aud` แบบ array, payload ถูกแก้, `alg: none`, `alg: HS256`, `alg` ไม่ใช่ string, token มี 2 ส่วน, base64url เสีย, header ไม่ใช่ JSON object, ผิด `iss`, ผิด `aud`, หมดอายุ, ยังไม่ถึง `nbf`, หมดอายุแต่ยังอยู่ในช่วง leeway และใช้กุญแจผิดดอก
+
+---
+
+## 7. ข้อควรรู้ก่อนใช้งานจริง
+
+### token ใหญ่ขึ้นมาก
+
+| อัลกอริทึม | ขนาดลายเซ็น |
+|---|---|
+| ES256 | 64 ไบต์ |
+| Ed25519 | 64 ไบต์ |
+| RS256 (2048-bit) | 256 ไบต์ |
+| ML-DSA-44 | 2,420 ไบต์ |
+| **ML-DSA-65** | **3,309 ไบต์** |
+
+- token ทั้งก้อนยาวประมาณ 4.6 KB ซึ่งเกินเพดาน cookie 4 KB จึงควรส่งทาง header `Authorization`
+- ถ้าต้องการ token เล็กลง ใช้ ML-DSA-44 ได้ (NIST Category 2 ส่วน ML-DSA-65 เป็น Category 3)
+
+### ความพร้อมของไลบรารี
+
+| ไลบรารี | ข้อควรรู้ |
+|---|---|
+| `@noble/post-quantum` (TS) | เขียนด้วย TS ล้วน ไม่มี dependency อื่น ผ่านการ audit แล้ว |
+| `dilithium-py` (Python) | Python ล้วน ช้าและไม่ constant-time **ใน production ให้ใช้ `liboqs-python`** (`oqs.Signature("ML-DSA-65")`) |
+| `ml-dsa` (Rust) | ยังไม่ผ่านการ audit อิสระ (README ของไลบรารีเตือนไว้เอง) เซ็นแบบ deterministic ซึ่ง FIPS 204 อนุญาต |
+| BouncyCastle (C# 4.8) | ไลบรารีที่ใช้กันแพร่หลาย ตั้งค่าให้เซ็นแบบ hedged (มีค่าสุ่มผสม) |
+| `MLDsa` (.NET 10) | เรียกใช้ OpenSSL หรือ Windows CNG ของระบบ เมธอด SPKI/PKCS#8 ยังเป็น experimental (SYSLIB5006) |
+
+### ลำดับ parameter ต่างกันในแต่ละภาษา
+
+- TypeScript: `ml_dsa65.sign(msg, secretKey)`
+- Python: `ML_DSA_65.sign(sk, msg)` (สลับกัน ระวังใส่ผิดตำแหน่ง)
+
+### การแลกกุญแจระหว่าง .NET 4.8 กับ .NET 10
+
+เวอร์ชัน 4.8 เก็บกุญแจเป็น SPKI / PKCS#8 ฝั่ง .NET 10 ต้องใช้ `MLDsa.ImportSubjectPublicKeyInfo` / `ImportPkcs8PrivateKey` และใส่ `#pragma warning disable SYSLIB5006`
+
+### ความเข้ากันได้กับระบบอื่น
+
+ชื่อ `alg` ว่า `"ML-DSA-65"` ยังเป็น IETF draft ไลบรารี JWT ทั่วไปจึงยังไม่รองรับ ถ้าระบบต้องเชื่อมกับระบบอื่น ต้องตกลงชื่อนี้ร่วมกันก่อน
+
+---
+
+## 8. ขั้นต่อไป
+
+- [ ] **Hybrid signature:** เซ็นทั้ง Ed25519 และ ML-DSA ในโทเค็นเดียว ยังปลอดภัยแม้อัลกอริทึมหนึ่งจะถูกเจาะ เป็นแนวทางที่นิยมใช้ช่วงเปลี่ยนผ่าน
+- [ ] **Python:** เปลี่ยนไปใช้ `liboqs-python` ใน production
+- [ ] **C# 4.8:** build ใน Visual Studio เพื่อยืนยันว่า compile ผ่าน
+- [ ] **C# .NET 10:** รันบน Windows ที่มี ML-DSA ใน CNG หรือ Linux ที่มี OpenSSL 3.5+ เพื่อทดสอบลายเซ็นจริง
+- [ ] **Middleware:** ใส่ `verify()` ใน Express, FastAPI, Axum หรือ ASP.NET
+- [ ] **การจัดการกุญแจ:** เก็บ secret key หรือ seed ใน vault/KMS และใช้ `kid` หมุนเวียนกุญแจ
+- [ ] **ตกลงชื่อ `alg`** กับระบบที่เชื่อมต่อ
+
+---
+
+## อ้างอิง
+
+- NIST FIPS 204: Module-Lattice-Based Digital Signature Standard
+- IETF draft: `draft-ietf-cose-dilithium` (ML-DSA สำหรับ JOSE/COSE)
+- RFC 7519: JSON Web Token (JWT)
